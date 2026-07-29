@@ -1991,6 +1991,35 @@ def create_openai_client(agent, client_kwargs: dict, *, reason: str, shared: boo
             agent._client_log_context(),
         )
         return client
+    if agent.provider == "cursor" or str(client_kwargs.get("base_url", "")).startswith("cursor://"):
+        from agent.cursor_agent_client import CursorAgentClient
+
+        def _bump_compressor_estimate(tokens: int, reset: bool = False) -> None:
+            try:
+                compressor = getattr(agent, "context_compressor", None)
+                if compressor is None or not tokens:
+                    return
+                if reset:
+                    compressor.last_prompt_tokens = int(tokens)
+                    return
+                prev = int(getattr(compressor, "last_prompt_tokens", 0) or 0)
+                if tokens > prev:
+                    compressor.last_prompt_tokens = int(tokens)
+            except Exception:
+                pass
+
+        client = CursorAgentClient(
+            tool_progress_callback=getattr(agent, "tool_progress_callback", None),
+            context_estimate_callback=_bump_compressor_estimate,
+            **client_kwargs,
+        )
+        _ra().logger.info(
+            "Cursor Agent client created (%s, shared=%s) %s",
+            reason,
+            shared,
+            agent._client_log_context(),
+        )
+        return client
     if agent.provider == "gemini":
         from agent.gemini_native_adapter import GeminiNativeClient, is_native_gemini_base_url
 
@@ -2276,6 +2305,11 @@ def switch_model(agent, new_model, new_provider, api_key='', base_url='', api_mo
                 "api_key": effective_key,
                 "base_url": effective_base,
             }
+            if agent.provider in ("copilot-acp", "cursor"):
+                if getattr(agent, "acp_command", None):
+                    agent._client_kwargs["command"] = agent.acp_command
+                if getattr(agent, "acp_args", None):
+                    agent._client_kwargs["args"] = agent.acp_args
             try:
                 from hermes_cli.config import (
                     apply_custom_provider_tls_to_client_kwargs,
@@ -2283,10 +2317,6 @@ def switch_model(agent, new_model, new_provider, api_key='', base_url='', api_mo
                     load_config_readonly,
                 )
 
-                # Read custom_providers from live config (not the init-time
-                # snapshot on ``agent._custom_providers``) so ssl_ca_cert /
-                # ssl_verify edits are honored when switching mid-session,
-                # matching the context-length reload below (#15779).
                 apply_custom_provider_tls_to_client_kwargs(
                     agent._client_kwargs,
                     str(effective_base or ""),
