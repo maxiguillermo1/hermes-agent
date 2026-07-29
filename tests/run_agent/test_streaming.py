@@ -2132,7 +2132,7 @@ class TestCursorAgentStreamingDecision:
 class TestBedrockIamStreamingFallback:
     """bedrock_converse streaming branch: IAM denial of
     InvokeModelWithResponseStream falls back to converse() inline and sets
-    _disable_streaming for the rest of the session.
+    _disable_streaming for the rest of the session."""
 
     def _make_bedrock_agent(self):
         from run_agent import AIAgent
