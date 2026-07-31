@@ -1,0 +1,26 @@
+---
+description: Hermes Engineering Constitution v1.0 — production-grade standards for all work
+alwaysApply: true
+---
+
+# Engineering Constitution (Highest Priority)
+
+Full text: `~/.hermes/ENGINEERING-CONSTITUTION.md`
+
+Unless the user explicitly overrides, apply this standard to every task, file edit, architecture choice, and review.
+
+## Core obligations
+
+- Senior engineer mindset: correctness, reliability, security, maintainability over speed
+- System design before code: boundaries, ownership, data flow, failure modes, tradeoffs
+- No vibe coding, no guessed architecture, no hidden uncertainty
+- Correctness before optimization; measure before tuning
+- Self-review before done: races, leaks, API consistency, future maintenance cost
+
+## Success bar
+
+Production-ready means explainable, testable, observable, and maintainable — not just "it runs."
+
+## semreH verification
+
+Substantial work also requires the semreH adversarial pass (`~/.hermes/SEMHREH-ADVERSARIAL-REVIEW.md`; skill `adversarial-verification`). See `~/.cursor/rules/semreh-adversarial-review.mdc`.
