@@ -2434,6 +2434,13 @@ def _sync_bundled_skills_quietly() -> None:
     except Exception:
         pass
 
+    try:
+        from tools.policies_sync import sync_policies
+
+        sync_policies(quiet=True)
+    except Exception:
+        pass
+
 
 def _resolve_use_tui(args) -> bool:
     """Decide whether to launch the TUI for a chat/bare invocation.

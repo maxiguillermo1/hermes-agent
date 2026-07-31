@@ -1887,6 +1887,16 @@ SOUL_EOF
             fi
         fi
     fi
+
+    # Seed governance policies (Engineering Constitution + semreH) into HERMES_HOME.
+    if [ -f "$INSTALL_DIR/scripts/bootstrap-hermes-policies.sh" ]; then
+        log_info "Syncing Hermes governance policies ..."
+        if bash "$INSTALL_DIR/scripts/bootstrap-hermes-policies.sh" -q 2>/dev/null; then
+            log_success "Governance policies synced to ~/.hermes/"
+        else
+            log_warn "Governance policy sync failed (non-fatal)"
+        fi
+    fi
 }
 
 find_system_browser() {
