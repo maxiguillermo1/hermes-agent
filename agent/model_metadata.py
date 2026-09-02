@@ -309,7 +309,8 @@ DEFAULT_CONTEXT_LENGTHS = {
     # usable context window for Composer 2.5 on Grok Build (SuperGrok /
     # Premium+); /v1/responses additionally enforces a ~262144 input+output
     # budget, but the usable context (what we track here) is 200k.
-    "grok-composer": 200000,    # grok-composer-2.5-fast (Grok Build CLI)
+    "grok-composer-2.5-fast": 200000,  # OAuth-only Grok Build CLI slug
+    "grok-composer": 200000,    # prefix fallback for grok-composer variants
     "grok-build-latest": 500000,  # alias of grok-4.5 (early access)
     "grok-build": 256000,       # grok-build-0.1
     "grok-code-fast": 256000,   # grok-code-fast-1

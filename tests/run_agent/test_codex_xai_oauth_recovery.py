@@ -1190,8 +1190,8 @@ def test_grok_composer_context_length_is_200k():
         (k for k in DEFAULT_CONTEXT_LENGTHS if k in slug.lower()),
         key=len,
     )
-    assert matched_key == "grok-composer", (
-        f"Expected longest-first match on grok-composer for {slug}, got {matched_key}"
+    assert matched_key == "grok-composer-2.5-fast", (
+        f"Expected longest-first match on grok-composer-2.5-fast for {slug}, got {matched_key}"
     )
     assert DEFAULT_CONTEXT_LENGTHS[matched_key] == 200_000
 
