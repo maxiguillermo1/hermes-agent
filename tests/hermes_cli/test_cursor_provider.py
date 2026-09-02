@@ -737,8 +737,8 @@ class CursorCredsResolverTests(unittest.TestCase):
         with patch("shutil.which", return_value=None):
             with self.assertRaises(AuthError) as ctx:
                 resolve_external_process_provider_credentials("cursor")
-        self.assertEqual(ctx.exception.code, "missing_cursor_cli")
-        self.assertIn("Cursor CLI", str(ctx.exception))
+        self.assertEqual(ctx.exception.code, "missing_external_process_cli")
+        self.assertIn("cursor-agent", str(ctx.exception))
 
     def test_creds_resolver_honors_extra_args_env(self) -> None:
         from hermes_cli.auth import resolve_external_process_provider_credentials
