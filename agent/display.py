@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from difflib import unified_diff
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from utils import safe_json_loads
 from agent.redact import redact_sensitive_text
@@ -166,7 +167,17 @@ def get_tool_emoji(tool_name: str, default: str = "⚡") -> str:
             return emoji
     except Exception:
         pass
-    # 3. Hardcoded fallback
+    # 3. Pseudo-tools used by external-process providers (cursor's
+    #    ``narrate`` event surfaces the model's between-tool planning
+    #    prose; copilot-acp may add its own kinds later). They live
+    #    outside the regular tool registry so we resolve their emoji
+    #    here to avoid touching the registry layer.
+    pseudo_emojis = {
+        "narrate": "💬",
+    }
+    if tool_name in pseudo_emojis:
+        return pseudo_emojis[tool_name]
+    # 4. Hardcoded fallback
     return default
 
 
@@ -185,6 +196,15 @@ def _truncate_preview(text: str, max_len: int | None) -> str:
             return "." * max_len
         return text[:max_len - 3] + "..."
     return text
+
+
+@dataclass(frozen=True)
+class ToolPreview:
+    """A compact tool preview plus presentation facts lost to truncation."""
+
+    text: str
+    truncated: bool = False
+    url: str | None = None
 
 
 _SHELL_SILENT_HEADS = {"cd", "pushd", "popd", "export", "set", "unset", "source", ".", "true", "false", ":"}
@@ -417,6 +437,22 @@ def _delegate_task_goal_parts(tasks: Any, *, per_goal_len: int) -> tuple[int, li
     return len(goals), goals
 
 
+def _browser_exec_step_label(args: dict, max_chars: int = 80) -> str | None:
+    """User-friendly step label from browser_exec code's leading comment."""
+    code = str(args.get("code", "") or "").strip()
+    if not code:
+        return None
+    first = code.split("\n", 1)[0].strip()
+    if not first.startswith("#"):
+        return None
+    label = first.lstrip("#").strip()
+    if not label:
+        return None
+    if len(label) > max_chars:
+        label = label[: max_chars - 1] + "…"
+    return label
+
+
 def build_tool_preview(tool_name: str, args: dict, max_len: int | None = None) -> str | None:
     """Build a short preview of a tool call's primary argument for display.
 
@@ -436,13 +472,26 @@ def build_tool_preview(tool_name: str, args: dict, max_len: int | None = None) -
         "image_generate": "prompt", "text_to_speech": "text",
         "vision_analyze": "question",
         "skill_view": "name", "skills_list": "category",
-        "cronjob": "action",
-        "execute_code": "code", "delegate_task": "goal",
+        "cronjob_manage": "action",
+        "execute_code": "code", "browser_exec": "code", "delegate_task": "goal",
         "clarify": "question", "skill_manage": "name",
     }
 
+    # browser_exec: prefer the leading `# …` comment as a friendly step label
+    if tool_name == "browser_exec":
+        label = _browser_exec_step_label(args)
+        if label is not None:
+            return _truncate_preview(label, max_len)
+        preview = _oneline(str(args.get("code", "") or ""))
+        return _truncate_preview(preview, max_len) if preview else None
+
     # delegate_task: show goal (single) or individual task goals (batch)
     if tool_name == "delegate_task":
+        action = str(args.get("action") or "").strip().lower()
+        if action in ("list", "steer", "stop"):
+            sid = str(args.get("subagent_id") or "").strip()
+            preview = f"{action} {sid}".strip()
+            return _truncate_preview(preview, max_len)
         tasks = args.get("tasks")
         if tasks and isinstance(tasks, list):
             task_count, goals = _delegate_task_goal_parts(tasks, per_goal_len=40)
@@ -457,7 +506,7 @@ def build_tool_preview(tool_name: str, args: dict, max_len: int | None = None) -
         preview = _oneline(str(goal))
         return _truncate_preview(preview, max_len) if preview else None
 
-    if tool_name == "process":
+    if tool_name == "process_manage":
         action = args.get("action", "")
         sid = args.get("session_id", "")
         data = args.get("data", "")
@@ -472,7 +521,7 @@ def build_tool_preview(tool_name: str, args: dict, max_len: int | None = None) -
         parts = [p for p in parts if p]
         return " ".join(parts) if parts else None
 
-    if tool_name == "todo":
+    if tool_name == "todo_list":
         todos_arg = args.get("todos")
         merge = args.get("merge", False)
         if todos_arg is None:
@@ -556,6 +605,35 @@ def build_tool_preview(tool_name: str, args: dict, max_len: int | None = None) -
     return preview
 
 
+def prepare_tool_preview(
+    tool_name: str,
+    args: dict | None,
+    *,
+    fallback: str,
+    max_len: int,
+) -> ToolPreview:
+    """Build one canonical compact preview before platform formatting.
+
+    The uncapped preview is rebuilt from the tool arguments when possible so
+    an upstream display cap cannot discard its link target.  Platforms then
+    receive explicit truncation and URL metadata instead of inferring either
+    fact from the rendered text.
+    """
+    full_text = build_tool_preview(tool_name, args, max_len=0) or fallback
+    text = _truncate_preview(full_text, max_len)
+    truncated = text != full_text
+    url = None
+    if truncated:
+        candidate = _display_url(full_text)
+        try:
+            parsed = urlsplit(candidate)
+        except ValueError:
+            parsed = None
+        if parsed and parsed.scheme.lower() in {"http", "https"} and parsed.netloc:
+            url = candidate
+    return ToolPreview(text=text, truncated=truncated, url=url)
+
+
 # =========================================================================
 # Friendly tool labels (human-phrased verbs for built-in tools)
 #
@@ -589,10 +667,10 @@ _TOOL_VERBS: dict[str, str] = {
     "skills_list": "Listing skills",
     "skill_manage": "Updating skill",
     "delegate_task": "Delegating",
-    "cronjob": "Scheduling",
+    "cronjob_manage": "Scheduling",
     "clarify": "Asking",
     "memory": "Updating memory",
-    "todo": "Updating tasks",
+    "todo_list": "Updating tasks",
 }
 
 # Verbs that read better without the raw argument preview appended.
@@ -859,7 +937,20 @@ def extract_edit_diff(
     function_args: dict | None = None,
     snapshot: LocalEditSnapshot | None = None,
 ) -> str | None:
-    """Extract a unified diff from a file-edit tool result."""
+    """Extract a unified diff from a file-edit tool result.
+
+    External-process providers (cursor-agent) attach their unified
+    diff directly to ``function_args["_diff_string"]`` because they
+    don't go through the local snapshot pathway. We honour that
+    first so the existing diff renderer (``_summarize_rendered_diff_sections``
+    + ``_emit_inline_diff``) handles cursor edits with the same
+    colors, headers, and line caps as Hermes' native edits.
+    """
+    if isinstance(function_args, dict):
+        pre = function_args.get("_diff_string")
+        if isinstance(pre, str) and pre.strip():
+            return pre
+
     if tool_name == "patch" and result:
         data = safe_json_loads(result)
         if isinstance(data, dict):
@@ -1343,6 +1434,24 @@ def _get_cute_tool_message(
         limit = _tool_preview_max_len
         return ("..." + p[-(limit-3):]) if len(p) > limit else p
 
+    def _resolve_file_path(a):
+        # Cursor's wire format isn't fully consistent across tool
+        # kinds; ``editToolCall.args`` has been seen using
+        # ``target_file`` / ``targetFile`` / ``file_path`` while
+        # other tools use ``path``. Try them all so the activity
+        # feed always shows what was touched.
+        if not isinstance(a, dict):
+            return ""
+        for key in (
+            "path", "file", "filePath", "filename",
+            "target_file", "targetFile", "file_path",
+            "relative_workspace_path",
+        ):
+            v = a.get(key)
+            if isinstance(v, str) and v.strip():
+                return _path(v)
+        return ""
+
     def _wrap(line: str) -> str:
         """Apply skin tool prefix and failure suffix."""
         if skin_prefix != "┊":
@@ -1365,16 +1474,34 @@ def _get_cute_tool_message(
         return _wrap(f"┊ 📄 fetch     pages  {dur}")
     if tool_name == "terminal":
         return _wrap(f"┊ 💻 $         {_trunc(build_tool_preview(tool_name, args) or args.get('command', ''), 42)}  {dur}")
-    if tool_name == "process":
+    if tool_name == "process_manage":
         action = args.get("action", "?")
         sid = args.get("session_id", "")[:12]
         labels = {"list": "ls processes", "poll": f"poll {sid}", "log": f"log {sid}",
                   "wait": f"wait {sid}", "kill": f"kill {sid}", "write": f"write {sid}", "submit": f"submit {sid}"}
         return _wrap(f"┊ ⚙️  proc      {labels.get(action, f'{action} {sid}')}  {dur}")
     if tool_name == "read_file":
-        return _wrap(f"┊ 📖 read      {_trunc(build_tool_preview(tool_name, args) or args.get('path', ''), 42)}  {dur}")
+        path_disp = _resolve_file_path(args) or _trunc(build_tool_preview(tool_name, args) or args.get('path', ''), 42)
+        return _wrap(f"┊ 📖 read      {path_disp}  {dur}")
     if tool_name == "write_file":
-        return _wrap(f"┊ ✍️  write     {_path(args.get('path', ''))}  {dur}")
+        # Header only — the diff body (if any) is rendered separately
+        # via the native ``render_edit_diff_with_delta`` pipeline that
+        # already handles all of Hermes' file-mutation tools. Same
+        # colors, file/hunk headers, and line caps for cursor's edits
+        # as for native ones.
+        path_disp = _resolve_file_path(args)
+        diff = args.get("_diff_stats") if isinstance(args, dict) else None
+        if isinstance(diff, dict):
+            la, lr = diff.get("added", 0), diff.get("removed", 0)
+            return _wrap(f"┊ ✍️  write     {path_disp}  +{la} -{lr}  {dur}")
+        return _wrap(f"┊ ✍️  write     {path_disp}  {dur}")
+    if tool_name == "edit_file":
+        path_disp = _resolve_file_path(args)
+        diff = args.get("_diff_stats") if isinstance(args, dict) else None
+        if isinstance(diff, dict):
+            la, lr = diff.get("added", 0), diff.get("removed", 0)
+            return _wrap(f"┊ ✏️  edit      {path_disp}  +{la} -{lr}  {dur}")
+        return _wrap(f"┊ ✏️  edit      {path_disp}  {dur}")
     if tool_name == "patch":
         return _wrap(f"┊ 🔧 patch     {_path(args.get('path', ''))}  {dur}")
     if tool_name == "search_files":
@@ -1405,7 +1532,7 @@ def _get_cute_tool_message(
         return _wrap(f"┊ 🖼️  images    extracting  {dur}")
     if tool_name == "browser_vision":
         return _wrap(f"┊ 👁️  vision    analyzing page  {dur}")
-    if tool_name == "todo":
+    if tool_name == "todo_list":
         todos_arg = args.get("todos")
         merge = args.get("merge", False)
         # Parse result for completion progress
@@ -1464,7 +1591,7 @@ def _get_cute_tool_message(
         return _wrap(f"┊ 👁️  vision    {_trunc(args.get('question', ''), 30)}  {dur}")
     if tool_name == "send_message":
         return _wrap(f"┊ 📨 send      {args.get('target', '?')}: \"{_trunc(args.get('message', ''), 25)}\"  {dur}")
-    if tool_name == "cronjob":
+    if tool_name == "cronjob_manage":
         action = args.get("action", "?")
         if action == "create":
             skills = args.get("skills") or ([] if not args.get("skill") else [args.get("skill")])
@@ -1477,7 +1604,20 @@ def _get_cute_tool_message(
         code = args.get("code", "")
         first_line = code.strip().split("\n")[0] if code.strip() else ""
         return _wrap(f"┊ 🐍 exec      {_trunc(first_line, 35)}  {dur}")
+    if tool_name == "browser_exec":
+        label = _browser_exec_step_label(args)
+        if label is not None:
+            # Leading `# …` comment (the tool description asks for one):
+            # surface it as the user-facing step label; the code itself stays
+            # collapsed behind display.tool_preview_length.
+            return _wrap(f"┊ 🌐 browser   {label}  {dur}")
+        code = " ".join(str(args.get("code", "") or "").split())
+        return _wrap(f"┊ 🌐 browser   {_trunc(code, 35)}  {dur}")
     if tool_name == "delegate_task":
+        _action = str(args.get("action") or "").strip().lower()
+        if _action in ("list", "steer", "stop"):
+            _sid = str(args.get("subagent_id") or "").strip()
+            return _wrap(f"┊ 🔀 delegate  {_trunc(f'{_action} {_sid}'.strip(), 35)}  {dur}")
         tasks = args.get("tasks")
         if tasks and isinstance(tasks, list):
             task_count, goals = _delegate_task_goal_parts(tasks, per_goal_len=30)
@@ -1485,6 +1625,18 @@ def _get_cute_tool_message(
             count_label = task_count or len(tasks)
             return _wrap(f"┊ 🔀 delegate  {count_label}x: {_trunc(detail, 35)}  {dur}")
         return _wrap(f"┊ 🔀 delegate  {_trunc(args.get('goal', ''), 35)}  {dur}")
+
+    # Pseudo-tools surfaced by external-process providers (cursor's
+    # ``narrate`` events show the model's between-tool planning prose).
+    # They aren't real tools so they don't go through the registry —
+    # we resolve their display line directly here.
+    if tool_name == "narrate":
+        # The "preview" arg already carries the one-line snippet; the
+        # full text lives in args["text"]. Use the preview slot so the
+        # CLI's preview-truncation logic still works on it.
+        text = (args or {}).get("text", "") if isinstance(args, dict) else ""
+        snippet = text.strip().splitlines()[0] if text else ""
+        return _wrap(f"┊ 💬 narrate   {_trunc(snippet, 60)}  {dur}")
 
     preview = build_tool_preview(tool_name, args) or ""
     return _wrap(f"┊ ⚡ {tool_name[:9]:9} {_trunc(preview, 35)}  {dur}")
@@ -1506,5 +1658,3 @@ def get_cute_tool_message(
 # =========================================================================
 # Honcho session line (one-liner with clickable OSC 8 hyperlink)
 # =========================================================================
-
-

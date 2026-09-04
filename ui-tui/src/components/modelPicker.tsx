@@ -132,6 +132,8 @@ export function ModelPicker({
   const provider = filteredProviderRows[providerIdx]?.provider
   const allModels = useMemo(() => provider?.models ?? [], [provider])
 
+  const modelLabel = (modelId: string) => provider?.model_labels?.[modelId] ?? modelId
+
   const filteredModels = useMemo(() => {
     if (stage !== 'model' || !filter.trim()) {
       return allModels
@@ -139,8 +141,12 @@ export function ModelPicker({
 
     // modelSearchText adds aliases for brand-less wire ids (e.g. Kimi
     // Coding `k3` still matches a "kimi" query).
-    return fuzzyRank(allModels, filter, modelSearchText).map(r => r.item)
-  }, [allModels, filter, stage])
+    return fuzzyRank(
+      allModels,
+      filter,
+      m => `${modelSearchText(m)} ${modelLabel(m)}`
+    ).map(r => r.item)
+  }, [allModels, filter, stage, provider?.model_labels])
 
   const models = filteredModels
 
@@ -571,7 +577,7 @@ export function ModelPicker({
         </Text>
 
         <Text color={t.color.muted} wrap="truncate-end">
-          Full model IDs on the next step · Enter to continue
+          Full model names on the next step · Enter to continue
         </Text>
 
         <Text color={t.color.muted} wrap="truncate-end">
@@ -678,7 +684,7 @@ export function ModelPicker({
             wrap="truncate-end"
           >
             {prefix}
-            {idx + 1}. {row}
+            {idx + 1}. {modelLabel(row)}
           </Text>
         )
       })}
