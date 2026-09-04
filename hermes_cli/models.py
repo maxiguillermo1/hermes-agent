@@ -4359,6 +4359,90 @@ def _openai_discovery_base_url(provider: str) -> str:
     return "https://api.openai.com/v1"
 
 
+def resolve_cursor_agent_command() -> Optional[str]:
+    """Return an executable path for ``cursor-agent``, or None.
+
+    GUI-launched Hermes (Desktop, ``maxi chat``, etc.) often inherits a
+    minimal PATH that omits ``~/.local/bin`` where the Cursor CLI is
+    installed. Check env overrides first, then PATH, then the usual home
+  install location.
+    """
+    import shutil
+
+    for candidate in (
+        os.getenv("HERMES_CURSOR_COMMAND", "").strip(),
+        os.getenv("CURSOR_AGENT_PATH", "").strip(),
+    ):
+        if not candidate:
+            continue
+        if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+            return candidate
+        found = shutil.which(candidate)
+        if found:
+            return found
+
+    found = shutil.which("cursor-agent")
+    if found:
+        return found
+
+    local_bin = Path.home() / ".local" / "bin" / "cursor-agent"
+    if local_bin.is_file() and os.access(local_bin, os.X_OK):
+        return str(local_bin)
+    return None
+
+
+def fetch_cursor_model_catalog(timeout: float = 8.0) -> list[tuple[str, str]]:
+    """Return ``(model_id, picker_label)`` pairs from ``cursor-agent --list-models``.
+
+    Labels append `` (cursor)`` so picker rows are unambiguous vs similarly
+    named models on other providers (OpenRouter, OpenAI API, etc.).
+    """
+    import subprocess
+
+    cmd = resolve_cursor_agent_command()
+    if not cmd:
+        return []
+    try:
+        out = subprocess.check_output(
+            [cmd, "--list-models"],
+            text=True,
+            timeout=timeout,
+        )
+    except Exception:
+        return []
+
+    pairs: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    for raw in out.splitlines():
+        line = raw.strip()
+        if not line or " - " not in line:
+            continue
+        model_id, desc = line.split(" - ", 1)
+        model_id = model_id.strip().split()[0]
+        desc = desc.strip()
+        if not model_id or model_id in seen:
+            continue
+        seen.add(model_id)
+        label = desc or model_id
+        if "(cursor)" not in label.lower():
+            label = f"{label} (cursor)"
+        pairs.append((model_id, label))
+    return pairs
+
+
+def cursor_model_picker_labels(model_ids: list[str]) -> dict[str, str]:
+    """Map Cursor model ids to human picker labels."""
+    catalog = dict(fetch_cursor_model_catalog())
+    labels: dict[str, str] = {}
+    for mid in model_ids:
+        if mid in catalog:
+            labels[mid] = catalog[mid]
+        else:
+            pretty = mid.replace("-", " ").replace("_", " ")
+            labels[mid] = f"{pretty} (cursor)"
+    return labels
+
+
 def provider_model_ids(provider: Optional[str], *, force_refresh: bool = False) -> list[str]:
     """Return the best known model catalog for a provider.
 
@@ -4444,10 +4528,9 @@ def provider_model_ids(provider: Optional[str], *, force_refresh: bool = False) 
         # Live catalog: shell out to `cursor-agent --list-models`. Falls back
         # to the curated snapshot when the CLI is missing or returns nothing.
         try:
-            import shutil as _shutil
             import subprocess as _subprocess
 
-            cmd = _shutil.which("cursor-agent")
+            cmd = resolve_cursor_agent_command()
             if cmd:
                 out = _subprocess.check_output(
                     [cmd, "--list-models"],

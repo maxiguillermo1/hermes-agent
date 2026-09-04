@@ -62,6 +62,7 @@ function boundedModelOptionsFetch<T>(fetch: Promise<T>, settleMs = MODEL_OPTIONS
  *  `models` are bare slugs on current gateways and objects on older ones. */
 interface ModelProviderOption {
   models?: Array<string | { id?: string; name?: string }>
+  model_labels?: Record<string, string>
   name?: string
   slug: string
 }
@@ -213,6 +214,7 @@ export function ModelPicker({ bot = null, value, onChange, placeholderModel = 'g
   const models = activeProvider
     ? (activeProvider.models || []).map(m => (typeof m === 'string' ? m : m.id || m.name || ''))
     : []
+  const modelLabels = activeProvider?.model_labels || {}
 
   return (
     <div className="grid grid-cols-[1fr_1.4fr] gap-2.5">
@@ -270,7 +272,7 @@ export function ModelPicker({ bot = null, value, onChange, placeholderModel = 'g
             <SelectContent>
               {models.map(m => (
                 <SelectItem key={m} value={m}>
-                  {m}
+                  {modelLabels[m] || m}
                 </SelectItem>
               ))}
             </SelectContent>

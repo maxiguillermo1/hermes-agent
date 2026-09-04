@@ -50,7 +50,9 @@ class CursorProfile(ProviderProfile):
         timeout: float = 8.0,
     ) -> list[str] | None:
         """Shell out to ``cursor-agent --list-models`` for the live catalog."""
-        command = shutil.which("cursor-agent") or "cursor-agent"
+        from hermes_cli.models import resolve_cursor_agent_command
+
+        command = resolve_cursor_agent_command() or "cursor-agent"
         try:
             out = subprocess.check_output(
                 [command, "--list-models"],

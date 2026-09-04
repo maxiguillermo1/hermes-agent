@@ -439,6 +439,8 @@ export interface ModelOptionProvider {
   /** Per-model option support, keyed by model id (present when the picker
    *  requested capabilities). Lets the UI gate fast/reasoning controls. */
   capabilities?: Record<string, ModelCapabilities>
+  /** Human labels for model ids (Cursor: "Composer 2.5 (cursor)", etc.). */
+  model_labels?: Record<string, string>
 }
 
 export interface ModelCapabilities {

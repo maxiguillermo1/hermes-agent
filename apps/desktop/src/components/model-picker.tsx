@@ -264,9 +264,13 @@ function ModelResults({
 
   const q = normalize(search)
 
+  const modelLabel = (provider: ModelOptionProvider, model: string) =>
+    provider.model_labels?.[model] ?? model
+
   const matches = (provider: ModelOptionProvider, model: string) =>
     !q ||
     modelSearchText(model).toLowerCase().includes(q) ||
+    modelLabel(provider, model).toLowerCase().includes(q) ||
     provider.name.toLowerCase().includes(q) ||
     provider.slug.toLowerCase().includes(q)
 
@@ -337,7 +341,7 @@ function ModelResults({
                   value={`${provider.slug}:${model}`}
                 >
                   <span className="min-w-0 flex-1 truncate">
-                    <HighlightMatches query={search} text={model} />
+                    <HighlightMatches query={search} text={modelLabel(provider, model)} />
                   </span>
                   {loadProgress && (
                     <span className="flex shrink-0 items-center gap-1.5" title={copy.loadingIntoMemory}>

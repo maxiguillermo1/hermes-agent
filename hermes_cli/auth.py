@@ -7980,6 +7980,8 @@ def get_external_process_provider_status(provider_id: str) -> Dict[str, Any]:
         return {"configured": False}
 
     if provider_id == "cursor":
+        from hermes_cli.models import resolve_cursor_agent_command
+
         command = (
             os.getenv("HERMES_CURSOR_COMMAND", "").strip()
             or os.getenv("CURSOR_AGENT_PATH", "").strip()
@@ -7990,7 +7992,7 @@ def get_external_process_provider_status(provider_id: str) -> Dict[str, Any]:
         base_url = os.getenv(pconfig.base_url_env_var, "").strip() if pconfig.base_url_env_var else ""
         if not base_url:
             base_url = pconfig.inference_base_url
-        resolved_command = shutil.which(command) if command else None
+        resolved_command = resolve_cursor_agent_command()
 
         # Probe cursor-agent for the logged-in identity. Best-effort; an
         # error here just means the user needs to run `cursor-agent login`.
@@ -8021,6 +8023,12 @@ def get_external_process_provider_status(provider_id: str) -> Dict[str, Any]:
         if not logged_in and os.getenv("CURSOR_API_KEY", "").strip():
             logged_in = True
 
+        auth_source = None
+        if logged_in_email:
+            auth_source = "cursor-agent login"
+        elif os.getenv("CURSOR_API_KEY", "").strip():
+            auth_source = "CURSOR_API_KEY"
+
         return {
             "configured": bool(resolved_command),
             "provider": provider_id,
@@ -8031,6 +8039,10 @@ def get_external_process_provider_status(provider_id: str) -> Dict[str, Any]:
             "base_url": base_url,
             "logged_in": logged_in,
             "email": logged_in_email,
+            # Mirror copilot-acp: explicit-only pickers and credential gates
+            # read auth_verified, not logged_in alone.
+            "auth_verified": logged_in,
+            "auth_source": auth_source,
         }
 
     command = (

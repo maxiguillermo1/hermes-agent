@@ -11939,6 +11939,15 @@ class HermesCLI(CLIAgentSetupMixin, CLICommandsMixin, CLIBillingMixin):
                     pass
             state["stage"] = "model"
             state["provider_data"] = provider_data
+            state["model_ids"] = list(model_list)
+            if provider_data.get("slug") == "cursor":
+                try:
+                    from hermes_cli.models import cursor_model_picker_labels
+
+                    labels = cursor_model_picker_labels(model_list)
+                    model_list = [labels.get(mid, f"{mid} (cursor)") for mid in model_list]
+                except Exception:
+                    pass
             state["model_list"] = model_list
             state["selected"] = 0
             state["filter"] = ""
@@ -11970,7 +11979,12 @@ class HermesCLI(CLIAgentSetupMixin, CLICommandsMixin, CLIBillingMixin):
                 return
             if 0 <= selected < len(visible_labels):
                 from hermes_cli.model_switch import switch_model
-                chosen_model = visible_labels[selected]
+                orig_idx = filtered_pairs[selected][0]
+                model_ids = state.get("model_ids") or model_list
+                if 0 <= orig_idx < len(model_ids):
+                    chosen_model = model_ids[orig_idx]
+                else:
+                    chosen_model = visible_labels[selected]
                 result = switch_model(
                     raw_input=chosen_model,
                     current_provider=self.provider or "",
